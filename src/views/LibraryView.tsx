@@ -1,9 +1,19 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Loader2, Download, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Loader2, Download, Trash2, Upload } from 'lucide-react';
 import type { LibraryImage } from '../types';
 import { ViewHeader } from '../components/ViewHeader';
 import { Button } from '../components/Button';
-import { getLibrary, scrapePinterest, deleteLibraryImage } from '../lib/api';
+import { getLibrary, scrapePinterest, uploadLibraryImages, deleteLibraryImage } from '../lib/api';
+
+// Read a File into a data URL so it can be POSTed as JSON (same shape the server
+// already accepts for rendered slides).
+const fileToDataUrl = (file: File) =>
+  new Promise<string>((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result));
+    r.onerror = () => reject(r.error);
+    r.readAsDataURL(file);
+  });
 
 interface LibraryViewProps {
   hasApify: boolean;
@@ -14,8 +24,10 @@ export function LibraryView({ hasApify }: LibraryViewProps) {
   const [searches, setSearches] = useState('');
   const [count, setCount] = useState(40);
   const [scraping, setScraping] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
 
   const load = () => getLibrary().then(setImages).catch((e) => setError(e.message));
   useEffect(() => { load(); }, []);
@@ -37,6 +49,24 @@ export function LibraryView({ hasApify }: LibraryViewProps) {
     }
   };
 
+  const upload = async (files: FileList | null) => {
+    if (!files?.length) return;
+    setError(null);
+    setNote(null);
+    setUploading(true);
+    try {
+      const dataUrls = await Promise.all(Array.from(files).map(fileToDataUrl));
+      const r = await uploadLibraryImages(dataUrls);
+      setNote(`Uploaded ${r.added} image${r.added === 1 ? '' : 's'}.`);
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setUploading(false);
+      if (fileInput.current) fileInput.current.value = ''; // allow re-selecting the same file
+    }
+  };
+
   const remove = async (id: string) => setImages(await deleteLibraryImage(id));
 
   // Group by pack, scraped packs first.
@@ -53,7 +83,7 @@ export function LibraryView({ hasApify }: LibraryViewProps) {
     <>
       <ViewHeader
         title="Library"
-        subtitle="Background images for your slides. Ships with curated aesthetic packs — scrape more from Pinterest with your own Apify key."
+        subtitle="Background images for your slides. Ships with curated aesthetic packs — upload your own, or scrape more from Pinterest with your own Apify key."
       />
 
       <div className="flex-1 overflow-y-auto">
@@ -94,6 +124,23 @@ export function LibraryView({ hasApify }: LibraryViewProps) {
               >
                 {scraping ? 'Scraping…' : 'Scrape Pinterest'}
               </Button>
+              <input
+                ref={fileInput}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                multiple
+                className="hidden"
+                onChange={(e) => upload(e.target.files)}
+              />
+              <Button
+                variant="secondary"
+                size="lg"
+                icon={uploading ? <Loader2 size={13} className="animate-spin" /> : <Upload size={13} />}
+                onClick={() => fileInput.current?.click()}
+                disabled={uploading}
+              >
+                {uploading ? 'Uploading…' : 'Upload images'}
+              </Button>
             </div>
             {!hasApify && (
               <p className="text-[12px] text-ink-5 mt-2">
@@ -123,7 +170,7 @@ export function LibraryView({ hasApify }: LibraryViewProps) {
                     {imgs.map((img) => (
                       <div key={img.id} className="group relative aspect-[9/16] rounded-lg overflow-hidden bg-raised">
                         <img src={img.url} alt="" loading="lazy" className="w-full h-full object-cover" />
-                        {img.source === 'scraped' && (
+                        {img.source !== 'bundled' && (
                           <button
                             onClick={() => remove(img.id)}
                             aria-label="Remove image"

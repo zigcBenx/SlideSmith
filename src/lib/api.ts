@@ -77,6 +77,13 @@ export const scrapePinterest = (searches: string[], count: number) =>
     body: JSON.stringify({ searches, count }),
   });
 
+// Upload your own background images (data URLs), grouped under an "Uploads" pack.
+export const uploadLibraryImages = (images: string[], pack?: string) =>
+  req<{ added: number }>('/library/upload', {
+    method: 'POST',
+    body: JSON.stringify({ images, pack }),
+  });
+
 export const deleteLibraryImage = (id: string) =>
   req<LibraryImage[]>(`/library/${encodeURIComponent(id)}`, { method: 'DELETE' });
 

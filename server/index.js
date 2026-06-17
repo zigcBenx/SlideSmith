@@ -22,7 +22,7 @@ import {
 import { listAccounts, listPosts, listAnalytics, syncAnalytics, uploadMedia, createPost } from './postbridge.js'
 import { generateSlideshows } from './generate.js'
 import { listModels, validateKey } from './openrouter.js'
-import { listLibrary, listPacks, scrapePinterest, removeScraped, getScrapedFile } from './library.js'
+import { listLibrary, listPacks, scrapePinterest, uploadImages, removeScraped, getScrapedFile } from './library.js'
 import { logger } from './log.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -150,6 +150,11 @@ app.post('/api/library/scrape', h(async (req, res) => {
   const { keys, pinterestActor } = getConfig()
   const { searches, count } = req.body || {}
   res.json(await scrapePinterest({ apiKey: keys.apify, actor: pinterestActor, searches, count }))
+}))
+
+app.post('/api/library/upload', h(async (req, res) => {
+  const { images, pack } = req.body || {}
+  res.json(uploadImages({ images, pack }))
 }))
 
 app.delete('/api/library/:id', h(async (req, res) => res.json(removeScraped(req.params.id))))

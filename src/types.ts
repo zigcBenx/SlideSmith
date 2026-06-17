@@ -53,12 +53,12 @@ export interface LibraryImage {
   id: string;
   url: string;
   pack: string;
-  source: 'bundled' | 'scraped';
+  source: 'bundled' | 'scraped' | 'uploaded';
 }
 
 export interface LibraryPack {
   name: string;
-  source: 'bundled' | 'scraped';
+  source: 'bundled' | 'scraped' | 'uploaded';
   count: number;
   covers: string[];
 }

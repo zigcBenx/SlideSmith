@@ -72,9 +72,10 @@ export function listLibrary() {
       id: s.id,
       url: `/api/library/img/${encodeURIComponent(s.id)}`,
       pack: s.pack || 'Scraped',
-      source: 'scraped',
+      // Legacy index records predate the source field — treat them as scraped.
+      source: s.source || 'scraped',
     }))
-  // Scraped first (newest), then the bundled packs.
+  // User images (scraped + uploaded) first (newest), then the bundled packs.
   return [...scraped, ...bundled()]
 }
 
@@ -113,6 +114,39 @@ export function removeScraped(id) {
 function writeJson(p, v) {
   ensure()
   writeFileSync(p, JSON.stringify(v, null, 2))
+}
+
+const UPLOAD_EXT = { 'image/jpeg': '.jpg', 'image/jpg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' }
+
+// Save user-uploaded images (sent as data URLs, same as rendered slides) to the
+// library on disk. They live alongside scraped images in the same index/folder
+// so delete + serving reuse the existing machinery, but are tagged source
+// 'uploaded' and grouped under their own pack (default "Uploads").
+export function uploadImages({ images, pack } = {}) {
+  const list = Array.isArray(images) ? images : []
+  if (!list.length) throw new Error('No images to upload.')
+  const packName = (pack && String(pack).trim()) || 'Uploads'
+  ensure()
+  const index = scrapedIndex()
+  let added = 0
+  let skipped = 0
+  log.start(`Uploading ${list.length} image${list.length === 1 ? '' : 's'} → "${packName}"`)
+  for (const dataUrl of list) {
+    const m = /^data:(image\/(?:jpe?g|png|webp));base64,(.+)$/i.exec(String(dataUrl || '').trim())
+    if (!m) { skipped++; continue }
+    const buf = Buffer.from(m[2], 'base64')
+    if (buf.length < 64) { skipped++; continue } // skip empty/corrupt
+    const ext = UPLOAD_EXT[m[1].toLowerCase()] || '.jpg'
+    const id = `uploaded:${Date.now()}-${Math.round(Math.random() * 1e6)}`
+    const file = `${id.replace('uploaded:', '')}${ext}`
+    writeFileSync(join(MEDIA_DIR, file), buf)
+    index.unshift({ id, file, pack: packName, source: 'uploaded', addedAt: new Date().toISOString() })
+    added++
+  }
+  if (!added) throw new Error('No valid images uploaded (expected JPG, PNG, or WebP).')
+  writeJson(INDEX_PATH, index)
+  log.ok(`Added ${added} image${added === 1 ? '' : 's'} to "${packName}"${skipped ? ` (${skipped} skipped)` : ''}`)
+  return { added }
 }
 
 // Pull image URLs out of whatever the Pinterest actor returns. Pinterest actors
